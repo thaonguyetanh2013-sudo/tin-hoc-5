@@ -11,9 +11,7 @@ import {
 } from '../types/curriculum';
 import {
   CURRICULUM_ITEMS,
-  INITIAL_SIMULATED_PRACTICE_RECORDS,
   SIMULATED_CLASSES,
-  SIMULATED_STUDENTS,
   createDefaultPpctMap,
 } from '../data/curriculum16';
 import {
@@ -104,11 +102,23 @@ export function getDefaultLocalState(): LocalAppState {
     userMode: 'student',
     activeClassId: '',
     activeStudentId: '',
-    recordingEnvironment: 'sample-test',
-    simulatedClasses: SIMULATED_CLASSES.map((c) => ({ ...c })),
-    simulatedStudents: SIMULATED_STUDENTS.map((s) => ({ ...s })),
+    // Máy mới: chỉ có mã học sinh ẩn danh, không chứa họ tên thật hay kết quả giả lập.
+    // Dữ liệu đã có trên máy giáo viên tiếp tục được loadLocalAppState ưu tiên.
+    recordingEnvironment: 'classroom-pilot',
+    simulatedClasses: SIMULATED_CLASSES.map((c, index) => ({
+      ...c,
+      name: `Lớp 5/${index + 1}`,
+      schoolYear: '2026–2027',
+      note: 'Trường Tiểu học Thuận Giao · Năm học 2026–2027',
+    })),
+    simulatedStudents: [43, 41, 41, 41, 42, 41, 45, 42].flatMap((count, index) =>
+      Array.from({ length: count }, (_, i) => {
+        const id = `HS-5/${index + 1}-${String(i + 1).padStart(2, '0')}`;
+        return { id, classId: `5A${index + 1}`, stt: i + 1, name: id, isSimulated: false };
+      })
+    ),
     ppctByItemId: createDefaultPpctMap(),
-    practiceRecords: INITIAL_SIMULATED_PRACTICE_RECORDS.map((r) => ({ ...r })),
+    practiceRecords: [],
     taskProgress: createInitialTaskProgressMap(),
     taskTrees: createInitialTaskTrees(),
     sandboxNodes: SANDBOX_INITIAL_NODES.map((n) => ({ ...n })),
@@ -175,14 +185,12 @@ export function loadLocalAppState(): LocalAppState {
       }
 
       const loadedClasses =
-        Array.isArray(parsed.simulatedClasses) &&
-        parsed.simulatedClasses.length > 0
+        Array.isArray(parsed.simulatedClasses)
           ? parsed.simulatedClasses
           : fallback.simulatedClasses;
 
       const loadedStudents =
-        Array.isArray(parsed.simulatedStudents) &&
-        parsed.simulatedStudents.length > 0
+        Array.isArray(parsed.simulatedStudents)
           ? parsed.simulatedStudents
           : fallback.simulatedStudents;
 
@@ -356,6 +364,9 @@ export function getStudentTaskSummary(
 
 function getRecordProvenanceLabel(r: PracticeAttemptRecord): string {
   if (r.dataOrigin) return r.dataOrigin;
+  if (getRecordDataEnvironment(r) === 'classroom-pilot') {
+    return `Thực hành trực tiếp trên trình duyệt (localStorage: ${STORAGE_KEY_V2}) · Dữ liệu áp dụng thực tế 2026–2027`;
+  }
   return r.isSimulatedTest
     ? 'Dữ liệu giả lập kiểm thử'
     : `Thực hành trực tiếp trên trình duyệt (localStorage: ${STORAGE_KEY_V2}) · Hồ sơ HS giả lập`;

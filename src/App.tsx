@@ -107,6 +107,12 @@ import {
 } from './types/curriculum';
 import { mergeBackupIntoState } from './utils/backupRestore';
 import {
+  CURRENT_SCHOOL_YEAR,
+  applyThuanGiaoClassRename,
+  formatClassDisplayName,
+  formatStudentDisplayName,
+} from './utils/displayLabels';
+import {
   STORAGE_KEY_V2,
   clearLocalAppState,
   getDefaultLocalState,
@@ -492,27 +498,34 @@ export default function App() {
     saveActiveSessionRecords(sessionRecords);
   }, [sessionRecords]);
 
+  const effectiveRecordingEnv: DataEnvironment =
+    appState.recordingEnvironment === 'classroom-pilot'
+      ? 'classroom-pilot'
+      : 'sample-test';
+
   const activeSessionStudent = useMemo<SimulatedStudent | null>(() => {
     if (!activeSession) return null;
-    return (
-      appState.simulatedStudents.find(
-        (s) => s.id === activeSession.studentId
-      ) || {
-        id: activeSession.studentId,
-        classId: activeSession.classId,
-        name: activeSession.studentName,
-        isSimulated: true,
-      }
-    );
-  }, [activeSession, appState.simulatedStudents]);
+    const rawStudent = appState.simulatedStudents.find(
+      (s) => s.id === activeSession.studentId
+    ) || {
+      id: activeSession.studentId,
+      classId: activeSession.classId,
+      name: activeSession.studentName,
+      isSimulated: effectiveRecordingEnv !== 'classroom-pilot',
+    };
+    return {
+      ...rawStudent,
+      name: formatStudentDisplayName(rawStudent.name, effectiveRecordingEnv),
+    };
+  }, [activeSession, appState.simulatedStudents, effectiveRecordingEnv]);
 
   const activeSessionClassName = useMemo(() => {
     if (!activeSession) return '';
-    return (
+    const rawName =
       appState.simulatedClasses.find((c) => c.id === activeSession.classId)
-        ?.name || activeSession.className
-    );
-  }, [activeSession, appState.simulatedClasses]);
+        ?.name || activeSession.className;
+    return formatClassDisplayName(rawName, effectiveRecordingEnv);
+  }, [activeSession, appState.simulatedClasses, effectiveRecordingEnv]);
 
   const handleNavigate = useCallback(
     (nextRoute: AppRoute) => {
@@ -586,12 +599,14 @@ export default function App() {
 
   const handleStartSessionByCode = useCallback(
     (rawCode: string): { ok: boolean; error?: string } => {
+      const isPilot = appState.recordingEnvironment === 'classroom-pilot';
       const normalized = rawCode.trim().toLowerCase();
       if (!normalized) {
         return {
           ok: false,
-          error:
-            'Em hãy nhập mã học sinh giả lập do cô giáo cung cấp (ví dụ: HS-5A1-01).',
+          error: isPilot
+            ? 'Em hãy nhập mã học sinh do cô giáo cung cấp (ví dụ: HS-5/1-01).'
+            : 'Em hãy nhập mã học sinh giả lập do cô giáo cung cấp (ví dụ: HS-5/1-01).',
         };
       }
 
@@ -602,8 +617,9 @@ export default function App() {
       if (!matchedStudent) {
         return {
           ok: false,
-          error:
-            'Không tìm thấy mã học sinh giả lập này trên máy. Em hãy kiểm tra lại mã cô giáo đã phát (ví dụ định dạng mẫu: HS-5A1-01).',
+          error: isPilot
+            ? 'Không tìm thấy mã học sinh này trên máy. Em hãy kiểm tra lại mã cô giáo đã phát (ví dụ: HS-5/1-01).'
+            : 'Không tìm thấy mã học sinh giả lập này trên máy. Em hãy kiểm tra lại mã cô giáo đã phát (ví dụ định dạng mẫu: HS-5A1-01).',
         };
       }
 
@@ -651,6 +667,7 @@ export default function App() {
       return { ok: true };
     },
     [
+      appState.recordingEnvironment,
       appState.simulatedClasses,
       appState.simulatedStudents,
       resetInteractiveLessonWorkspaces,
@@ -729,11 +746,14 @@ export default function App() {
       setAppState((prev) => {
         const idx = prev.simulatedClasses.length + 1;
         const code = `5A${idx}-${Date.now().toString(36).slice(-3).toUpperCase()}`;
+        const isPilot = prev.recordingEnvironment === 'classroom-pilot';
         const nextClass: SimulatedClass = {
           id: code,
           name,
-          schoolYear,
-          note: 'Lớp mẫu kiểm thử · Tiểu học Thuận Giao',
+          schoolYear: schoolYear.trim() || CURRENT_SCHOOL_YEAR,
+          note: isPilot
+            ? 'Trường Tiểu học Thuận Giao · Năm học 2026–2027'
+            : 'Lớp mẫu kiểm thử · Tiểu học Thuận Giao',
         };
         return {
           ...prev,
@@ -743,6 +763,42 @@ export default function App() {
     },
     []
   );
+
+  const handleUpdateSimulatedClass = useCallback(
+    (classId: string, updatedName: string, updatedSchoolYear: string) => {
+      const cleanName = updatedName.trim();
+      const cleanYear = updatedSchoolYear.trim() || CURRENT_SCHOOL_YEAR;
+      if (!cleanName) return;
+      setAppState((prev) => {
+        const isPilot = prev.recordingEnvironment === 'classroom-pilot';
+        return {
+          ...prev,
+          // Giữ nguyên tuyệt đối mã lớp nội bộ (cls.id), chỉ cập nhật tên lớp và năm học
+          simulatedClasses: prev.simulatedClasses.map((cls) =>
+            cls.id === classId
+              ? {
+                  ...cls,
+                  name: cleanName,
+                  schoolYear: cleanYear,
+                  note:
+                    isPilot || !cleanName.toLowerCase().includes('giả lập')
+                      ? `Trường Tiểu học Thuận Giao · Năm học ${cleanYear}`
+                      : cls.note,
+                }
+              : cls
+          ),
+        };
+      });
+    },
+    []
+  );
+
+  const handleBatchRenameClassesToThuanGiao = useCallback(() => {
+    setAppState((prev) => ({
+      ...prev,
+      simulatedClasses: applyThuanGiaoClassRename(prev.simulatedClasses),
+    }));
+  }, []);
 
   const handleDeleteSimulatedClass = useCallback((classId: string) => {
     setAppState((prev) => {
@@ -780,7 +836,7 @@ export default function App() {
           id: nextId,
           classId,
           name,
-          isSimulated: true,
+          isSimulated: prev.recordingEnvironment !== 'classroom-pilot',
         };
         return {
           ...prev,
@@ -819,7 +875,10 @@ export default function App() {
                 ...updated,
                 id: finalId,
                 name: updated.name.trim() || s.name,
-                isSimulated: true,
+                isSimulated:
+                  prev.recordingEnvironment === 'classroom-pilot'
+                    ? false
+                    : s.isSimulated,
               }
             : s
         );
@@ -844,6 +903,7 @@ export default function App() {
   const handleCommitExcelImport = useCallback(
     (payload: CommitImportPayload) => {
       setAppState((prev) => {
+        const isPilot = prev.recordingEnvironment === 'classroom-pilot';
         const existingClassIds = new Set(
           prev.simulatedClasses.map((c) => c.id.toLowerCase())
         );
@@ -857,7 +917,7 @@ export default function App() {
           payload.studentsToUpdate.forEach((stu) => {
             updateMap.set(stu.id.trim().toLowerCase(), {
               ...stu,
-              isSimulated: true,
+              isSimulated: isPilot ? false : stu.isSimulated,
             });
           });
         }
@@ -872,7 +932,10 @@ export default function App() {
         );
         const trulyNewStudents = payload.studentsToInsert
           .filter((stu) => !existingStudentIds.has(stu.id.trim().toLowerCase()))
-          .map((stu) => ({ ...stu, isSimulated: true }));
+          .map((stu) => ({
+            ...stu,
+            isSimulated: isPilot ? false : stu.isSimulated,
+          }));
 
         const nextStudents = [...updatedExistingStudents, ...trulyNewStudents];
 
@@ -1699,8 +1762,9 @@ export default function App() {
             <span className="inline-flex items-center gap-1.5">
               <ShieldAlert size={14} className="text-violet-700" />
               <span>
-                Bản thử nghiệm cục bộ (localStorage) — Chưa có xác thực bảo
-                mật, chưa nhập dữ liệu học sinh thật.
+                {effectiveRecordingEnv === 'classroom-pilot'
+                  ? `Lưu cục bộ trên trình duyệt (localStorage) · Năm học ${SCHOOL_CONTEXT.schoolYear} — Chưa có xác thực bảo mật máy chủ; bảo vệ thông tin cá nhân trên máy dùng chung.`
+                  : 'Bản thử nghiệm cục bộ (localStorage) — Chưa có xác thực bảo mật, đang ở chế độ dữ liệu kiểm thử.'}
               </span>
             </span>
             <span className="text-violet-700">
@@ -1721,14 +1785,12 @@ export default function App() {
             simulatedStudents={appState.simulatedStudents}
             ppctByItemId={appState.ppctByItemId}
             practiceRecords={appState.practiceRecords}
-            recordingEnvironment={
-              appState.recordingEnvironment === 'classroom-pilot'
-                ? 'classroom-pilot'
-                : 'sample-test'
-            }
+            recordingEnvironment={effectiveRecordingEnv}
             onChangeRecordingEnvironment={handleChangeRecordingEnvironment}
             onBackHome={handleExitTeacherPortal}
             onAddSimulatedClass={handleAddSimulatedClass}
+            onUpdateSimulatedClass={handleUpdateSimulatedClass}
+            onBatchRenameDefaultClasses={handleBatchRenameClassesToThuanGiao}
             onDeleteSimulatedClass={handleDeleteSimulatedClass}
             onAddSimulatedStudent={handleAddSimulatedStudent}
             onUpdateSimulatedStudent={handleUpdateSimulatedStudent}
@@ -1744,11 +1806,13 @@ export default function App() {
           />
         ) : route === 'teacher-gate' ? (
           <TeacherGateView
+            recordingEnvironment={effectiveRecordingEnv}
             onEnterTeacherPortal={handleEnterTeacherPortal}
             onBackToStudentStart={() => setRoute('session-start')}
           />
         ) : !isStudentWorkspace || !activeSessionStudent ? (
           <StudentSessionStartView
+            recordingEnvironment={effectiveRecordingEnv}
             onStartSessionByCode={handleStartSessionByCode}
             onOpenTeacherGate={() => setRoute('teacher-gate')}
             sessionEndedNotice={sessionEndedNotice}
@@ -2161,11 +2225,12 @@ export default function App() {
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500">
           <div>
             TIN HỌC 5 – EM LÀM CHỦ CÔNG NGHỆ · GV {SCHOOL_CONTEXT.teacherName} ·{' '}
-            {SCHOOL_CONTEXT.schoolName}
+            {SCHOOL_CONTEXT.schoolName} · Năm học {SCHOOL_CONTEXT.schoolYear}
           </div>
           <div>
-            Bản thử nghiệm lưu cục bộ (localStorage) — dữ liệu mẫu, chưa có
-            máy chủ xác thực bảo mật.
+            {effectiveRecordingEnv === 'classroom-pilot'
+              ? 'Lưu trữ cục bộ (localStorage) — chưa có máy chủ xác thực bảo mật; bảo vệ thông tin cá nhân trên máy dùng chung.'
+              : 'Bản thử nghiệm lưu cục bộ (localStorage) — dữ liệu kiểm thử, chưa có máy chủ xác thực bảo mật.'}
           </div>
         </div>
       </footer>

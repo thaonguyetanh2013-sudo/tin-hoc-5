@@ -12,6 +12,7 @@ export const SCHOOL_CONTEXT = {
   teacherName: 'Đinh Thị Nguyệt',
   schoolName: 'Trường Tiểu học Thuận Giao, Thành phố Hồ Chí Minh',
   textbook: 'Tin học 5 – Kết nối tri thức với cuộc sống',
+  schoolYear: '2026–2027',
 };
 
 export const TOPICS: TopicDefinition[] = [
@@ -566,49 +567,49 @@ export const SIMULATED_CLASSES: SimulatedClass[] = [
   {
     id: '5A1',
     name: 'Lớp 5A1 (Giả lập)',
-    schoolYear: '2025 – 2026',
+    schoolYear: '2026–2027',
     note: 'Lớp giả lập kiểm thử · Tiểu học Thuận Giao',
   },
   {
     id: '5A2',
     name: 'Lớp 5A2 (Giả lập)',
-    schoolYear: '2025 – 2026',
+    schoolYear: '2026–2027',
     note: 'Lớp giả lập kiểm thử · Tiểu học Thuận Giao',
   },
   {
     id: '5A3',
     name: 'Lớp 5A3 (Giả lập)',
-    schoolYear: '2025 – 2026',
+    schoolYear: '2026–2027',
     note: 'Lớp giả lập kiểm thử · Tiểu học Thuận Giao',
   },
   {
     id: '5A4',
     name: 'Lớp 5A4 (Giả lập)',
-    schoolYear: '2025 – 2026',
+    schoolYear: '2026–2027',
     note: 'Lớp giả lập kiểm thử · Tiểu học Thuận Giao',
   },
   {
     id: '5A5',
     name: 'Lớp 5A5 (Giả lập)',
-    schoolYear: '2025 – 2026',
+    schoolYear: '2026–2027',
     note: 'Lớp giả lập kiểm thử · Tiểu học Thuận Giao',
   },
   {
     id: '5A6',
     name: 'Lớp 5A6 (Giả lập)',
-    schoolYear: '2025 – 2026',
+    schoolYear: '2026–2027',
     note: 'Lớp giả lập kiểm thử · Tiểu học Thuận Giao',
   },
   {
     id: '5A7',
     name: 'Lớp 5A7 (Giả lập)',
-    schoolYear: '2025 – 2026',
+    schoolYear: '2026–2027',
     note: 'Lớp giả lập kiểm thử · Tiểu học Thuận Giao',
   },
   {
     id: '5A8',
     name: 'Lớp 5A8 (Giả lập)',
-    schoolYear: '2025 – 2026',
+    schoolYear: '2026–2027',
     note: 'Lớp giả lập kiểm thử · Tiểu học Thuận Giao',
   },
 ];

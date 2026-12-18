@@ -1,5 +1,13 @@
 import * as XLSX from 'xlsx';
-import { SimulatedClass, SimulatedStudent } from '../types/curriculum';
+import {
+  DataEnvironment,
+  SimulatedClass,
+  SimulatedStudent,
+} from '../types/curriculum';
+import {
+  formatClassDisplayName,
+  formatStudentDisplayName,
+} from './displayLabels';
 
 export interface ParsedStudentRow {
   rowIndex: number; // Số thứ tự dòng trong file (bắt đầu từ 2 sau dòng tiêu đề)
@@ -311,8 +319,10 @@ export function buildStudentImportPreview(
     rawClass: string;
   }[],
   existingClasses: SimulatedClass[],
-  existingStudents: SimulatedStudent[]
+  existingStudents: SimulatedStudent[],
+  recordingEnvironment: DataEnvironment = 'sample-test'
 ): StudentImportPreview {
+  const isPilotMode = recordingEnvironment === 'classroom-pilot';
   const existingIds = new Set(
     existingStudents.map((s) => s.id.trim().toLowerCase())
   );
@@ -377,7 +387,11 @@ export function buildStudentImportPreview(
           suggestedClassId: match.suggestedClass.id,
           action: 'map-existing',
           targetClassId: match.suggestedClass.id,
-          newClassName: `Lớp ${rawClass} (Giả lập)`,
+          newClassName: isPilotMode
+            ? rawClass.toLowerCase().startsWith('lớp')
+              ? rawClass
+              : `Lớp ${rawClass}`
+            : `Lớp ${rawClass} (Giả lập)`,
           confirmed: false,
         };
       }
@@ -390,6 +404,8 @@ export function buildStudentImportPreview(
         targetClassId: null,
         newClassName: rawClass.toLowerCase().startsWith('lớp')
           ? rawClass
+          : isPilotMode
+          ? `Lớp ${rawClass}`
           : `Lớp ${rawClass} (Giả lập)`,
         confirmed: false,
       };
@@ -521,10 +537,14 @@ export function downloadSampleStudentExcel(): void {
 export function exportStudentListToExcel(
   students: SimulatedStudent[],
   classes: SimulatedClass[],
-  scopeLabel: string
+  scopeLabel: string,
+  recordingEnvironment: DataEnvironment = 'sample-test'
 ): boolean {
   if (students.length === 0) return false;
-  const classNameMap = new Map(classes.map((c) => [c.id, c.name]));
+  const isPilotMode = recordingEnvironment === 'classroom-pilot';
+  const classNameMap = new Map(
+    classes.map((c) => [c.id, formatClassDisplayName(c.name, recordingEnvironment)])
+  );
 
   const rows: (string | number)[][] = [
     ['STT', 'Mã học sinh', 'Họ và tên', 'Lớp', 'Mã lớp', 'Ghi chú'],
@@ -534,10 +554,14 @@ export function exportStudentListToExcel(
     rows.push([
       st.stt ?? idx + 1,
       st.id,
-      st.name,
+      formatStudentDisplayName(st.name, recordingEnvironment),
       classNameMap.get(st.classId) || st.classId,
       st.classId,
-      st.isSimulated ? 'Dữ liệu giả lập kiểm thử' : '',
+      isPilotMode
+        ? 'Năm học 2026–2027'
+        : st.isSimulated
+        ? 'Dữ liệu giả lập kiểm thử'
+        : '',
     ]);
   });
 

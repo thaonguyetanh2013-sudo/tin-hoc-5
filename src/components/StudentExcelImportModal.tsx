@@ -8,7 +8,12 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { SimulatedClass, SimulatedStudent } from '../types/curriculum';
+import {
+  DataEnvironment,
+  SimulatedClass,
+  SimulatedStudent,
+} from '../types/curriculum';
+import { CURRENT_SCHOOL_YEAR } from '../utils/displayLabels';
 import {
   ClassResolution,
   StudentImportPreview,
@@ -29,13 +34,21 @@ export interface CommitImportPayload {
 interface StudentExcelImportModalProps {
   existingClasses: SimulatedClass[];
   existingStudents: SimulatedStudent[];
+  recordingEnvironment?: DataEnvironment;
   onCommitImport: (payload: CommitImportPayload) => void;
   onClose: () => void;
 }
 
 export const StudentExcelImportModal: React.FC<
   StudentExcelImportModalProps
-> = ({ existingClasses, existingStudents, onCommitImport, onClose }) => {
+> = ({
+  existingClasses,
+  existingStudents,
+  recordingEnvironment = 'sample-test',
+  onCommitImport,
+  onClose,
+}) => {
+  const isPilotMode = recordingEnvironment === 'classroom-pilot';
   const [isReading, setIsReading] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [preview, setPreview] = useState<StudentImportPreview | null>(null);
@@ -57,7 +70,8 @@ export const StudentExcelImportModal: React.FC<
           file.name,
           rawRows,
           existingClasses,
-          existingStudents
+          existingStudents,
+          recordingEnvironment
         );
         setPreview(nextPreview);
       }
@@ -129,9 +143,13 @@ export const StudentExcelImportModal: React.FC<
         const newId = generateClassIdFromRaw(res.rawClass, workingClasses);
         const created: SimulatedClass = {
           id: newId,
-          name: res.newClassName.trim() || `Lớp ${res.rawClass} (Giả lập)`,
-          schoolYear: '2025 – 2026',
-          note: 'Lớp tạo từ nhập Excel (giả lập kiểm thử)',
+          name:
+            res.newClassName.trim() ||
+            (isPilotMode ? `Lớp ${res.rawClass}` : `Lớp ${res.rawClass} (Giả lập)`),
+          schoolYear: CURRENT_SCHOOL_YEAR,
+          note: isPilotMode
+            ? `Lớp tạo từ nhập Excel · Trường Tiểu học Thuận Giao (${CURRENT_SCHOOL_YEAR})`
+            : 'Lớp tạo từ nhập Excel (giả lập kiểm thử)',
         };
         workingClasses.push(created);
         newClassesToCreate.push(created);
@@ -186,7 +204,7 @@ export const StudentExcelImportModal: React.FC<
           name: row.fullName,
           classId: resolvedClassId,
           stt: row.stt ?? undefined,
-          isSimulated: true,
+          isSimulated: !isPilotMode,
         });
       }
     }
@@ -246,7 +264,9 @@ export const StudentExcelImportModal: React.FC<
                 Bước 1: Chọn tệp .xlsx hoặc .csv gồm 4 cột: STT · Mã học sinh · Họ và tên · Lớp
               </div>
               <p className="text-xs text-slate-600">
-                Hiện tại chỉ dùng dữ liệu giả lập để kiểm thử, chưa nhập danh sách học sinh thật.
+                {isPilotMode
+                  ? `Chế độ áp dụng thực tế (${CURRENT_SCHOOL_YEAR}): dữ liệu chỉ lưu cục bộ trên trình duyệt này; khuyến nghị dùng mã học sinh ẩn danh trên máy dùng chung và không đưa danh sách thật lên mạng.`
+                  : 'Chế độ kiểm thử: hiện tại chỉ dùng dữ liệu giả lập để kiểm thử, chưa nhập danh sách học sinh thật.'}
               </p>
             </div>
 

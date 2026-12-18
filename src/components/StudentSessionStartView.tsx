@@ -7,9 +7,11 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { SCHOOL_CONTEXT } from '../data/curriculum16';
+import { DataEnvironment } from '../types/curriculum';
 import { RobotMascot } from './RobotMascot';
 
 interface StudentSessionStartViewProps {
+  recordingEnvironment?: DataEnvironment;
   onStartSessionByCode: (studentCode: string) => {
     ok: boolean;
     error?: string;
@@ -20,11 +22,13 @@ interface StudentSessionStartViewProps {
 }
 
 export const StudentSessionStartView: React.FC<StudentSessionStartViewProps> = ({
+  recordingEnvironment = 'sample-test',
   onStartSessionByCode,
   onOpenTeacherGate,
   sessionEndedNotice,
   onDismissNotice,
 }) => {
+  const isPilotMode = recordingEnvironment === 'classroom-pilot';
   const [studentCode, setStudentCode] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -33,7 +37,9 @@ export const StudentSessionStartView: React.FC<StudentSessionStartViewProps> = (
     const trimmed = studentCode.trim();
     if (!trimmed) {
       setErrorMsg(
-        'Em hãy nhập mã học sinh giả lập do cô giáo cung cấp (ví dụ định dạng: HS-5A1-01).'
+        isPilotMode
+          ? 'Em hãy nhập mã học sinh do cô giáo cung cấp (ví dụ: HS-5/1-01).'
+          : 'Em hãy nhập mã học sinh giả lập do cô giáo cung cấp (ví dụ định dạng: HS-5A1-01).'
       );
       return;
     }
@@ -42,7 +48,9 @@ export const StudentSessionStartView: React.FC<StudentSessionStartViewProps> = (
     if (!res.ok) {
       setErrorMsg(
         res.error ||
-          'Không tìm thấy mã học sinh giả lập này trên máy. Em hãy kiểm tra lại mã cô giáo đã giao.'
+          (isPilotMode
+            ? 'Không tìm thấy mã học sinh này trên máy. Em hãy kiểm tra lại mã cô giáo đã giao.'
+            : 'Không tìm thấy mã học sinh giả lập này trên máy. Em hãy kiểm tra lại mã cô giáo đã giao.')
       );
       return;
     }
@@ -81,7 +89,8 @@ export const StudentSessionStartView: React.FC<StudentSessionStartViewProps> = (
           />
           <div className="space-y-2 text-center md:text-left">
             <p className="text-xs sm:text-sm font-bold text-violet-700">
-              {SCHOOL_CONTEXT.textbook} · {SCHOOL_CONTEXT.schoolName}
+              {SCHOOL_CONTEXT.textbook} · {SCHOOL_CONTEXT.schoolName} · Năm học{' '}
+              {SCHOOL_CONTEXT.schoolYear}
             </p>
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 leading-tight text-balance">
               Bắt đầu phiên thực hành Tin học 5
@@ -89,8 +98,10 @@ export const StudentSessionStartView: React.FC<StudentSessionStartViewProps> = (
             <p className="text-sm sm:text-base text-slate-700 leading-relaxed max-w-2xl">
               Chào bạn nhỏ! Để giữ riêng tư trên máy tính dùng chung ở phòng
               Tin học, em hãy nhập đúng{' '}
-              <strong>Mã học sinh giả lập</strong> của mình để bắt đầu học bài
-              và thực hành cùng Robot Bít Bốp nhé.
+              <strong>
+                {isPilotMode ? 'Mã học sinh' : 'Mã học sinh giả lập'}
+              </strong>{' '}
+              của mình để bắt đầu học bài và thực hành cùng Robot Bít Bốp nhé.
             </p>
           </div>
         </div>
@@ -104,12 +115,16 @@ export const StudentSessionStartView: React.FC<StudentSessionStartViewProps> = (
               htmlFor="student-code-input"
               className="block text-sm sm:text-base font-extrabold text-slate-900"
             >
-              Nhập mã học sinh giả lập của em
+              {isPilotMode
+                ? 'Nhập mã học sinh của em'
+                : 'Nhập mã học sinh giả lập của em'}
             </label>
             <p className="text-xs sm:text-sm text-slate-600">
-              Định dạng mẫu do giáo viên cấp trên máy thử nghiệm (ví dụ:{' '}
+              {isPilotMode
+                ? 'Nhập đúng mã học sinh ẩn danh do giáo viên phát (ví dụ: '
+                : 'Định dạng mẫu do giáo viên cấp trên máy thử nghiệm (ví dụ: '}
               <code className="font-mono font-bold text-blue-800">
-                HS-5A1-01
+                {isPilotMode ? 'HS-5/1-01' : 'HS-5A1-01'}
               </code>
               ). Danh sách toàn trường được ẩn khỏi màn hình học sinh.
             </p>
@@ -130,7 +145,7 @@ export const StudentSessionStartView: React.FC<StudentSessionStartViewProps> = (
                   setStudentCode(e.target.value);
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder="Nhập mã học sinh (ví dụ: HS-5A1-01)"
+                placeholder={isPilotMode ? "Nhập mã học sinh (ví dụ: HS-5/1-01)" : "Nhập mã học sinh (ví dụ: HS-5A1-01)"}
                 className="w-full pl-10 pr-4 py-3.5 rounded-xl border border-slate-300 bg-white text-base font-mono font-bold text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -159,18 +174,28 @@ export const StudentSessionStartView: React.FC<StudentSessionStartViewProps> = (
           <ShieldAlert size={20} className="text-amber-700 shrink-0 mt-0.5" />
           <div className="text-xs sm:text-sm text-amber-950 leading-relaxed space-y-1">
             <p>
-              <strong>Nguyên tắc sử dụng mã học sinh giả lập:</strong> Mã học
-              sinh chỉ dùng để gắn nhãn lượt làm bài trong phiên thực hành hiện
-              tại — <strong>KHÔNG phải mật khẩu</strong> và{' '}
+              <strong>
+                {isPilotMode
+                  ? 'Nguyên tắc sử dụng mã học sinh:'
+                  : 'Nguyên tắc sử dụng mã học sinh giả lập:'}
+              </strong>{' '}
+              Mã học sinh chỉ dùng để gắn nhãn lượt làm bài trong phiên thực
+              hành hiện tại — <strong>KHÔNG phải mật khẩu</strong> và{' '}
               <strong>
                 KHÔNG cho phép mở xem hồ sơ hay kết quả cũ của người khác
               </strong>
               .
             </p>
             <p>
-              <strong>Lưu ý bản thử nghiệm:</strong> Hiện tại chỉ sử dụng dữ
-              liệu giả lập kiểm thử, lưu cục bộ trên trình duyệt này và khi học
-              xong em nhớ bấm nút <strong>Kết thúc phiên</strong>.
+              <strong>
+                {isPilotMode
+                  ? 'Lưu ý lưu trữ cục bộ & bảo vệ thông tin cá nhân:'
+                  : 'Lưu ý bản thử nghiệm:'}
+              </strong>{' '}
+              {isPilotMode
+                ? 'Dữ liệu thực hành được lưu cục bộ trên trình duyệt này (chưa có máy chủ xác thực) và chỉ dùng mã ẩn danh. Khi học xong em nhớ bấm nút '
+                : 'Hiện tại đang ở chế độ dữ liệu giả lập kiểm thử, lưu cục bộ trên trình duyệt này và khi học xong em nhớ bấm nút '}
+              <strong>Kết thúc phiên</strong>.
             </p>
           </div>
         </div>

@@ -1028,7 +1028,7 @@ export function parseStudentResultsFile(
         missingClassMap.set(rec.classId, {
           id: rec.classId,
           name: `Lớp ${rec.classId} (Nhập từ file)`,
-          schoolYear: '2026 – 2027',
+          schoolYear: '2026–2027',
           note: 'Tạo từ tệp kết quả học sinh',
         });
       }

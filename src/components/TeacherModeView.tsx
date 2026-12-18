@@ -45,6 +45,12 @@ import {
   SimulatedStudent,
 } from '../types/curriculum';
 import {
+  CURRENT_SCHOOL_YEAR,
+  formatClassDisplayName,
+  formatStudentDisplayName,
+  hasPendingDefaultClassRename,
+} from '../utils/displayLabels';
+import {
   downloadQrCodePng,
   generateQrPngDataUrl,
   normalizeSafeExternalUrl,
@@ -111,6 +117,12 @@ interface TeacherModeViewProps {
   initialSection?: TeacherSection;
   onBackHome?: () => void;
   onAddSimulatedClass: (name: string, schoolYear: string) => void;
+  onUpdateSimulatedClass: (
+    classId: string,
+    updatedName: string,
+    updatedSchoolYear: string
+  ) => void;
+  onBatchRenameDefaultClasses: () => void;
   onDeleteSimulatedClass: (classId: string) => void;
   onAddSimulatedStudent: (classId: string, name: string) => void;
   onUpdateSimulatedStudent: (
@@ -181,6 +193,8 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
   initialSection = 'classes',
   onBackHome,
   onAddSimulatedClass,
+  onUpdateSimulatedClass,
+  onBatchRenameDefaultClasses,
   onDeleteSimulatedClass,
   onAddSimulatedStudent,
   onUpdateSimulatedStudent,
@@ -194,6 +208,7 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
   onClearPracticeRecords,
   onResetAllLocalData,
 }) => {
+  const isPilotMode = recordingEnvironment === 'classroom-pilot';
   const [section, setSection] = useState<TeacherSection>(initialSection);
   const [selectedClassId, setSelectedClassId] = useState<string>(
     simulatedClasses[0]?.id || '5A1'
@@ -206,11 +221,17 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
   const [resultsTimeRange, setResultsTimeRange] =
     useState<TimeRangeFilter>('all');
 
-  // Form thêm lớp giả lập
+  // Form thêm & sửa lớp học
   const [newClassName, setNewClassName] = useState('');
-  const [newClassYear, setNewClassYear] = useState('2026 – 2027');
+  const [newClassYear, setNewClassYear] = useState(CURRENT_SCHOOL_YEAR);
+  const [editingClassId, setEditingClassId] = useState<string | null>(null);
+  const [editClassName, setEditClassName] = useState('');
+  const [editClassYear, setEditClassYear] = useState(CURRENT_SCHOOL_YEAR);
+  const [classSuccessNotice, setClassSuccessNotice] = useState<string | null>(
+    null
+  );
 
-  // Form thêm / sửa / lọc / nhập Excel học sinh giả lập
+  // Form thêm / sửa / lọc / nhập Excel học sinh
   const [newStudentName, setNewStudentName] = useState('');
   const [studentSearchQuery, setStudentSearchQuery] = useState('');
   const [studentClassFilter, setStudentClassFilter] = useState<string>('all');
@@ -259,20 +280,43 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
   const [ppctEditError, setPpctEditError] = useState<string | null>(null);
   const [draftQrPreviewUrl, setDraftQrPreviewUrl] = useState<string>('');
 
+  const displayClasses = useMemo(
+    () =>
+      simulatedClasses.map((c) => ({
+        ...c,
+        name: formatClassDisplayName(c.name, recordingEnvironment),
+      })),
+    [simulatedClasses, recordingEnvironment]
+  );
+
+  const displayStudents = useMemo(
+    () =>
+      simulatedStudents.map((s) => ({
+        ...s,
+        name: formatStudentDisplayName(s.name, recordingEnvironment),
+      })),
+    [simulatedStudents, recordingEnvironment]
+  );
+
+  const canBatchRenameClasses = useMemo(
+    () => hasPendingDefaultClassRename(simulatedClasses),
+    [simulatedClasses]
+  );
+
   const activeClass = useMemo(
     () =>
-      simulatedClasses.find((c) => c.id === selectedClassId) ||
-      simulatedClasses[0],
-    [simulatedClasses, selectedClassId]
+      displayClasses.find((c) => c.id === selectedClassId) ||
+      displayClasses[0],
+    [displayClasses, selectedClassId]
   );
 
   const studentNameById = useMemo(() => {
     const map: Record<string, string> = {};
-    simulatedStudents.forEach((s) => {
+    displayStudents.forEach((s) => {
       map[s.id] = s.name;
     });
     return map;
-  }, [simulatedStudents]);
+  }, [displayStudents]);
 
   const envScopedAllRecords = useMemo(
     () =>
@@ -287,9 +331,9 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
   );
 
   const resultsStudentOptions = useMemo(() => {
-    if (!activeClass) return simulatedStudents;
-    return simulatedStudents.filter((s) => s.classId === activeClass.id);
-  }, [simulatedStudents, activeClass]);
+    if (!activeClass) return displayStudents;
+    return displayStudents.filter((s) => s.classId === activeClass.id);
+  }, [displayStudents, activeClass]);
 
   const classRecords = useMemo(
     () =>
@@ -313,15 +357,15 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
   );
 
   const statsStudentOptions = useMemo(() => {
-    if (statsClassFilter === 'all') return simulatedStudents;
-    return simulatedStudents.filter((s) => s.classId === statsClassFilter);
-  }, [simulatedStudents, statsClassFilter]);
+    if (statsClassFilter === 'all') return displayStudents;
+    return displayStudents.filter((s) => s.classId === statsClassFilter);
+  }, [displayStudents, statsClassFilter]);
 
   const teacherStats = useMemo(
     () =>
       computeTeacherStatistics(
-        simulatedStudents,
-        simulatedClasses,
+        displayStudents,
+        displayClasses,
         practiceRecords,
         {
           classId: statsClassFilter,
@@ -335,8 +379,8 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
         }
       ),
     [
-      simulatedStudents,
-      simulatedClasses,
+      displayStudents,
+      displayClasses,
       practiceRecords,
       statsClassFilter,
       statsStudentFilter,
@@ -382,8 +426,28 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
     e.preventDefault();
     const clean = newClassName.trim();
     if (!clean) return;
-    onAddSimulatedClass(clean, newClassYear.trim() || '2025 – 2026');
+    onAddSimulatedClass(clean, newClassYear.trim() || CURRENT_SCHOOL_YEAR);
     setNewClassName('');
+    setClassSuccessNotice(`Đã thêm lớp "${clean}" (${newClassYear.trim() || CURRENT_SCHOOL_YEAR}).`);
+  }
+
+  function handleOpenEditClass(cls: SimulatedClass) {
+    setEditingClassId(cls.id);
+    setEditClassName(formatClassDisplayName(cls.name, recordingEnvironment));
+    setEditClassYear(cls.schoolYear || CURRENT_SCHOOL_YEAR);
+  }
+
+  function handleSaveEditClass(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingClassId) return;
+    const cleanName = editClassName.trim();
+    const cleanYear = editClassYear.trim() || CURRENT_SCHOOL_YEAR;
+    if (!cleanName) return;
+    onUpdateSimulatedClass(editingClassId, cleanName, cleanYear);
+    setClassSuccessNotice(
+      `Đã cập nhật lớp "${cleanName}" (Năm học ${cleanYear}) — giữ nguyên mã lớp nội bộ ${editingClassId}.`
+    );
+    setEditingClassId(null);
   }
 
   function handleCreateStudent(e: React.FormEvent) {
@@ -430,13 +494,13 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
       scope === 'class' && activeClass
         ? [activeClass]
         : scope === 'stats-filtered' && statsClassFilter !== 'all'
-        ? simulatedClasses.filter((c) => c.id === statsClassFilter)
-        : simulatedClasses;
+        ? displayClasses.filter((c) => c.id === statsClassFilter)
+        : displayClasses;
     const targetClassIds = new Set(targetClasses.map((c) => c.id));
     const targetStudents =
       scope === 'stats-filtered'
         ? teacherStats.scopedStudents
-        : simulatedStudents.filter((s) => targetClassIds.has(s.classId));
+        : displayStudents.filter((s) => targetClassIds.has(s.classId));
     const targetRecords =
       scope === 'stats-filtered'
         ? teacherStats.filteredRecords
@@ -466,8 +530,8 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
   function handleExportFilteredStatsCsv() {
     const targetClasses =
       statsClassFilter !== 'all'
-        ? simulatedClasses.filter((c) => c.id === statsClassFilter)
-        : simulatedClasses;
+        ? displayClasses.filter((c) => c.id === statsClassFilter)
+        : displayClasses;
     const slug =
       statsClassFilter !== 'all'
         ? `bo_loc_${statsClassFilter}_${statsLessonFilter}`
@@ -571,13 +635,16 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
             </div>
             <div>
               <div className="text-xs font-semibold text-violet-700">
-                Trang Giáo viên · {SCHOOL_CONTEXT.teacherName} — {SCHOOL_CONTEXT.schoolName}
+                Trang Giáo viên · {SCHOOL_CONTEXT.teacherName} —{' '}
+                {SCHOOL_CONTEXT.schoolName} · Năm học {SCHOOL_CONTEXT.schoolYear}
               </div>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-0.5">
                 Quản lý dạy học & Minh chứng thực hành
               </h1>
               <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-                Quản lý lớp học giả lập, học sinh giả lập, theo dõi kết quả thực hành Bài 4, thống kê tiến bộ, xuất minh chứng và đối chiếu PPCT 16 bài học.
+                {isPilotMode
+                  ? `Quản lý lớp học, danh sách học sinh, theo dõi kết quả thực hành 16 bài học & ôn tập, thống kê tiến bộ, xuất minh chứng và đối chiếu PPCT năm học ${SCHOOL_CONTEXT.schoolYear}.`
+                  : 'Quản lý lớp học giả lập, học sinh giả lập, theo dõi kết quả thực hành 16 bài học & ôn tập, thống kê tiến bộ, xuất minh chứng và đối chiếu PPCT.'}
               </p>
             </div>
           </div>
@@ -639,18 +706,23 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
           <AlertTriangle size={20} className="text-amber-600 shrink-0 mt-0.5" />
           <div className="text-xs sm:text-sm text-amber-950 leading-relaxed space-y-1 flex-1">
             <p>
-              <strong>Bản thử nghiệm cục bộ — Chưa có xác thực bảo mật:</strong>{' '}
+              <strong>
+                {isPilotMode
+                  ? 'Lưu trữ cục bộ — Chưa có xác thực bảo mật máy chủ:'
+                  : 'Bản thử nghiệm cục bộ — Chưa có xác thực bảo mật:'}
+              </strong>{' '}
               Toàn bộ danh sách lớp/học sinh, lịch sử thực hành và PPCT đang lưu
               trong <code>localStorage</code> trên trình duyệt máy này, chưa có
               máy chủ xác thực và chưa mã hóa dữ liệu. Trên máy thực hành dùng
-              chung chỉ sử dụng <strong>mã học sinh ẩn danh</strong>.
+              chung chỉ sử dụng <strong>mã học sinh ẩn danh</strong> và không
+              đưa danh sách học sinh thật vào mã nguồn hoặc GitHub.
             </p>
             <p>
               <strong>Nguyên tắc số liệu:</strong> Không tự tạo điểm số hay kết
               quả khảo sát giả. Các bảng theo dõi và biểu đồ tiến bộ chỉ hiển
-              thị từ những lượt học sinh thực sự thao tác ở{' '}
-              <strong>Bài 4 – Cây thư mục</strong> hoặc nhập từ tệp JSON/CSV hợp
-              lệ.
+              thị từ những lượt học sinh thực sự thao tác trên các bài học hoặc
+              nhập từ tệp JSON/CSV hợp lệ, luôn tách bạch dữ liệu kiểm thử và dữ
+              liệu áp dụng thực tế.
             </p>
           </div>
         </div>
@@ -697,130 +769,209 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
         </div>
       </div>
 
-      {/* MỤC 1: QUẢN LÝ LỚP HỌC (GIẢ LẬP) */}
+      {/* MỤC 1: QUẢN LÝ LỚP HỌC */}
       {section === 'classes' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900">
-                Danh sách lớp học giả lập ({simulatedClasses.length})
-              </h2>
-              <span className="text-xs text-slate-500">Chưa nhập thông tin thật</span>
+        <div className="space-y-4">
+          {classSuccessNotice && (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 text-sm text-emerald-900 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2">
+                <CheckCircle2
+                  size={16}
+                  className="text-emerald-600 shrink-0"
+                />
+                <span>{classSuccessNotice}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setClassSuccessNotice(null)}
+                className="p-1 text-emerald-700 cursor-pointer"
+                aria-label="Đóng thông báo lớp học"
+              >
+                <X size={15} />
+              </button>
             </div>
+          )}
 
-            <div className="divide-y divide-slate-200">
-              {simulatedClasses.map((cls) => {
-                const countStudents = simulatedStudents.filter(
-                  (s) => s.classId === cls.id
-                ).length;
-                const countRuns = practiceRecords.filter(
-                  (r) => r.classId === cls.id
-                ).length;
-                const isSelected = cls.id === activeClass?.id;
+          {canBatchRenameClasses && (
+            <div className="bg-blue-50/70 border border-blue-200 rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs sm:text-sm text-slate-800 leading-relaxed">
+                <strong className="text-blue-900">
+                  Cập nhật tên 8 lớp năm học {CURRENT_SCHOOL_YEAR}:
+                </strong>{' '}
+                Chuyển nhanh tên các lớp từ <code>5A1 (Giả lập)</code>–
+                <code>5A8 (Giả lập)</code> sang <strong>Lớp 5/1</strong>–
+                <strong>Lớp 5/8</strong> (năm học {CURRENT_SCHOOL_YEAR}). Toàn
+                bộ <strong>mã lớp nội bộ (5A1–5A8)</strong>, danh sách học sinh
+                và lịch sử thực hành được giữ nguyên.
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onBatchRenameDefaultClasses();
+                  setClassSuccessNotice(
+                    `Đã đổi tên 8 lớp thành Lớp 5/1 đến Lớp 5/8 (Năm học ${CURRENT_SCHOOL_YEAR}) và giữ nguyên toàn bộ mã lớp nội bộ 5A1–5A8.`
+                  );
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 text-white text-xs sm:text-sm font-bold hover:bg-blue-700 shrink-0 cursor-pointer"
+              >
+                <Pencil size={15} />
+                <span>Đổi nhanh thành Lớp 5/1 – 5/8</span>
+              </button>
+            </div>
+          )}
 
-                return (
-                  <div
-                    key={cls.id}
-                    className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      isSelected ? 'bg-blue-50/50' : ''
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-base font-bold text-slate-900">
-                          {cls.name}
-                        </span>
-                        <span className="text-xs font-mono text-slate-500">
-                          Mã: {cls.id}
-                        </span>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+                <h2 className="text-base font-bold text-slate-900">
+                  {isPilotMode
+                    ? `Danh sách lớp học (${displayClasses.length})`
+                    : `Danh sách lớp học giả lập (${displayClasses.length})`}
+                </h2>
+                <span className="text-xs text-slate-500">
+                  {isPilotMode
+                    ? `Năm học ${CURRENT_SCHOOL_YEAR}`
+                    : 'Chế độ kiểm thử · Chưa nhập thông tin thật'}
+                </span>
+              </div>
+
+              <div className="divide-y divide-slate-200">
+                {displayClasses.map((cls) => {
+                  const rawCls =
+                    simulatedClasses.find((item) => item.id === cls.id) || cls;
+                  const countStudents = simulatedStudents.filter(
+                    (s) => s.classId === cls.id
+                  ).length;
+                  const countRuns = practiceRecords.filter(
+                    (r) => r.classId === cls.id
+                  ).length;
+                  const isSelected = cls.id === activeClass?.id;
+
+                  return (
+                    <div
+                      key={cls.id}
+                      className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        isSelected ? 'bg-blue-50/50' : ''
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-base font-bold text-slate-900">
+                            {cls.name}
+                          </span>
+                          <span className="text-xs font-mono text-slate-500">
+                            Mã: {cls.id}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                          Năm học {cls.schoolYear} · {countStudents}{' '}
+                          {isPilotMode ? 'học sinh' : 'học sinh giả lập'} ·{' '}
+                          {countRuns} lượt thực hành đã lưu
+                        </div>
                       </div>
-                      <div className="text-xs text-slate-600 mt-0.5 tabular-nums">
-                        Năm học {cls.schoolYear} · {countStudents} học sinh giả lập · {countRuns} lượt thực hành đã lưu
-                      </div>
-                    </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedClassId(cls.id);
-                          setSection('students');
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100 cursor-pointer"
-                      >
-                        Xem học sinh
-                      </button>
-                      {simulatedClasses.length > 1 && (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => onDeleteSimulatedClass(cls.id)}
-                          className="p-1.5 rounded-lg border border-slate-200 text-rose-700 hover:bg-rose-50 cursor-pointer"
-                          aria-label={`Xóa ${cls.name}`}
+                          onClick={() => handleOpenEditClass(rawCls)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 text-slate-800 text-xs font-bold hover:bg-slate-200 cursor-pointer"
                         >
-                          <Trash2 size={14} />
+                          <Pencil size={13} />
+                          <span>Sửa lớp</span>
                         </button>
-                      )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedClassId(cls.id);
+                            setStudentClassFilter(cls.id);
+                            setSection('students');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100 cursor-pointer"
+                        >
+                          Xem học sinh
+                        </button>
+                        {simulatedClasses.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteSimulatedClass(cls.id)}
+                            className="p-1.5 rounded-lg border border-slate-200 text-rose-700 hover:bg-rose-50 cursor-pointer"
+                            aria-label={`Xóa ${cls.name}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <form
-            onSubmit={handleCreateClass}
-            className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 space-y-4"
-          >
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Thêm lớp học giả lập mới
-              </h2>
-              <p className="text-xs text-slate-600 mt-1">
-                Tạo lớp giả lập để phân nhóm kiểm thử các bài thực hành trên máy phòng Tin học.
-              </p>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-slate-700">
-                Tên lớp giả lập (ví dụ: Lớp 5A4 (Giả lập))
-              </label>
-              <input
-                type="text"
-                value={newClassName}
-                onChange={(e) => setNewClassName(e.target.value)}
-                placeholder="Ví dụ: Lớp 5A4 (Giả lập)"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-slate-700">
-                Năm học
-              </label>
-              <input
-                type="text"
-                value={newClassYear}
-                onChange={(e) => setNewClassYear(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 cursor-pointer"
+            <form
+              onSubmit={handleCreateClass}
+              className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 space-y-4"
             >
-              <Plus size={16} />
-              <span>Thêm lớp giả lập</span>
-            </button>
-          </form>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  {isPilotMode
+                    ? 'Thêm lớp học mới'
+                    : 'Thêm lớp học giả lập mới'}
+                </h2>
+                <p className="text-xs text-slate-600 mt-1">
+                  {isPilotMode
+                    ? `Tạo lớp học mới năm học ${CURRENT_SCHOOL_YEAR} để phân nhóm thực hành trên máy phòng Tin học.`
+                    : 'Tạo lớp giả lập để phân nhóm kiểm thử các bài thực hành trên máy phòng Tin học.'}
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  {isPilotMode
+                    ? 'Tên lớp học (ví dụ: Lớp 5/9)'
+                    : 'Tên lớp giả lập (ví dụ: Lớp 5A9 (Giả lập))'}
+                </label>
+                <input
+                  type="text"
+                  value={newClassName}
+                  onChange={(e) => setNewClassName(e.target.value)}
+                  placeholder={
+                    isPilotMode
+                      ? 'Ví dụ: Lớp 5/9'
+                      : 'Ví dụ: Lớp 5A9 (Giả lập)'
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  Năm học
+                </label>
+                <input
+                  type="text"
+                  value={newClassYear}
+                  onChange={(e) => setNewClassYear(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 cursor-pointer"
+              >
+                <Plus size={16} />
+                <span>{isPilotMode ? 'Thêm lớp học' : 'Thêm lớp giả lập'}</span>
+              </button>
+            </form>
+          </div>
         </div>
       )}
 
-      {/* MỤC 2: QUẢN LÝ HỌC SINH (GIẢ LẬP) + NHẬP EXCEL HÀNG LOẠT */}
+      {/* MỤC 2: QUẢN LÝ HỌC SINH + NHẬP EXCEL HÀNG LOẠT */}
       {section === 'students' && (() => {
-        const classMap = new Map(simulatedClasses.map((c) => [c.id, c.name]));
+        const classMap = new Map(displayClasses.map((c) => [c.id, c.name]));
         const q = studentSearchQuery.trim().toLowerCase();
-        const filteredRoster = simulatedStudents.filter((st) => {
+        const filteredRoster = displayStudents.filter((st) => {
           if (
             studentClassFilter !== 'all' &&
             st.classId !== studentClassFilter
@@ -868,8 +1019,9 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                         : studentClassFilter;
                     const ok = exportStudentListToExcel(
                       filteredRoster,
-                      simulatedClasses,
-                      label
+                      displayClasses,
+                      label,
+                      recordingEnvironment
                     );
                     if (ok) {
                       setImportSuccessNotice(
@@ -929,7 +1081,7 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
             {/* Lọc danh sách học sinh theo từng lớp */}
             <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-slate-600 mr-1">
-                Xem theo lớp ({simulatedClasses.length} lớp):
+                Xem theo lớp ({displayClasses.length} lớp):
               </span>
               <button
                 type="button"
@@ -940,10 +1092,10 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                     : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                Tất cả ({simulatedStudents.length})
+                Tất cả ({displayStudents.length})
               </button>
-              {simulatedClasses.map((cls) => {
-                const countInCls = simulatedStudents.filter(
+              {displayClasses.map((cls) => {
+                const countInCls = displayStudents.filter(
                   (s) => s.classId === cls.id
                 ).length;
                 return (
@@ -971,7 +1123,9 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
               <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl overflow-hidden">
                 <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
                   <h2 className="text-base font-bold text-slate-900">
-                    Danh sách học sinh giả lập ({filteredRoster.length})
+                    {isPilotMode
+                      ? `Danh sách học sinh (${filteredRoster.length})`
+                      : `Danh sách học sinh giả lập (${filteredRoster.length})`}
                   </h2>
                   <span className="text-xs text-slate-500">
                     Lưu cục bộ trên trình duyệt này
@@ -997,6 +1151,9 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         {filteredRoster.map((st, idx) => {
+                          const rawStudent =
+                            simulatedStudents.find((item) => item.id === st.id) ||
+                            st;
                           const sum = getStudentTaskSummary(
                             practiceRecords,
                             st.id,
@@ -1019,7 +1176,7 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                                   value={st.classId}
                                   onChange={(e) => {
                                     onUpdateSimulatedStudent(st.id, {
-                                      ...st,
+                                      ...rawStudent,
                                       classId: e.target.value,
                                     });
                                     setImportSuccessNotice(
@@ -1031,7 +1188,7 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                                   }}
                                   className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800"
                                 >
-                                  {simulatedClasses.map((cls) => (
+                                  {displayClasses.map((cls) => (
                                     <option key={cls.id} value={cls.id}>
                                       {cls.name}
                                     </option>
@@ -1052,7 +1209,10 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                                     type="button"
                                     onClick={() => {
                                       setEditingStudentOrigId(st.id);
-                                      setStudentDraft({ ...st });
+                                      setStudentDraft({
+                                        ...rawStudent,
+                                        name: st.name,
+                                      });
                                     }}
                                     className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer"
                                   >
@@ -1093,14 +1253,16 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                 )}
               </div>
 
-              {/* Khung thêm lẻ 1 học sinh giả lập */}
+              {/* Khung thêm lẻ 1 học sinh */}
               <form
                 onSubmit={handleCreateStudent}
                 className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-5 space-y-4"
               >
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Thêm nhanh 1 học sinh giả lập
+                    {isPilotMode
+                      ? 'Thêm nhanh 1 học sinh'
+                      : 'Thêm nhanh 1 học sinh giả lập'}
                   </h2>
                   <p className="text-xs text-slate-600 mt-1">
                     Dùng khi cần thêm lẻ vào một lớp; nếu nhập cả 8 lớp, hãy dùng nút <strong>"Nhập học sinh từ Excel"</strong>.
@@ -1116,7 +1278,7 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                     onChange={(e) => setSelectedClassId(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
                   >
-                    {simulatedClasses.map((cls) => (
+                    {displayClasses.map((cls) => (
                       <option key={cls.id} value={cls.id}>
                         {cls.name}
                       </option>
@@ -1126,13 +1288,17 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
 
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-slate-700">
-                    Tên hiển thị giả lập
+                    {isPilotMode ? 'Tên hiển thị học sinh' : 'Tên hiển thị giả lập'}
                   </label>
                   <input
                     type="text"
                     value={newStudentName}
                     onChange={(e) => setNewStudentName(e.target.value)}
-                    placeholder="Ví dụ: Học sinh giả lập 09"
+                    placeholder={
+                      isPilotMode
+                        ? 'Ví dụ: HS 09 – Lớp 5/1'
+                        : 'Ví dụ: Học sinh giả lập 09'
+                    }
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
                   />
                 </div>
@@ -1142,7 +1308,9 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                   className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 cursor-pointer"
                 >
                   <UserPlus size={16} />
-                  <span>Thêm học sinh giả lập</span>
+                  <span>
+                    {isPilotMode ? 'Thêm học sinh' : 'Thêm học sinh giả lập'}
+                  </span>
                 </button>
               </form>
             </div>
@@ -1164,7 +1332,7 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                 }}
                 className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold bg-slate-50"
               >
-                {simulatedClasses.map((c) => (
+                {displayClasses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
@@ -1426,8 +1594,8 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
       {/* MỤC 3B: THU NHẬN KẾT QUẢ HÀNG LOẠT & BẢNG THEO DÕI NỘP BÀI */}
       {section === 'intake' && (
         <TeacherIntakeSubmissionsSection
-          simulatedClasses={simulatedClasses}
-          simulatedStudents={simulatedStudents}
+          simulatedClasses={displayClasses}
+          simulatedStudents={displayStudents}
           practiceRecords={practiceRecords}
           dataEnvFilter={dataEnvFilter}
           onChangeDataEnvFilter={setDataEnvFilter}
@@ -1498,9 +1666,9 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold bg-slate-50"
                 >
                   <option value="all">
-                    Tất cả các lớp ({simulatedClasses.length} lớp)
+                    Tất cả các lớp ({displayClasses.length} lớp)
                   </option>
-                  {simulatedClasses.map((c) => (
+                  {displayClasses.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
                     </option>
@@ -1931,7 +2099,7 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                     onChange={(e) => setSelectedClassId(e.target.value)}
                     className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
                   >
-                    {simulatedClasses.map((c) => (
+                    {displayClasses.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
@@ -2037,7 +2205,7 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                       onChange={(e) => setExportStudentId(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
                     >
-                      {simulatedStudents.map((s) => (
+                      {displayStudents.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.id} · {s.name} ({s.classId})
                         </option>
@@ -2048,12 +2216,12 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                         type="button"
                         disabled={!hasRecordsForStudent}
                         onClick={() => {
-                          const stu = simulatedStudents.find(
+                          const stu = displayStudents.find(
                             (s) => s.id === effectiveExportStudentId
                           );
                           if (!stu) return;
                           const clsName =
-                            simulatedClasses.find((c) => c.id === stu.classId)
+                            displayClasses.find((c) => c.id === stu.classId)
                               ?.name || stu.classId;
                           const ok = exportStudentResultsToJson(
                             stu,
@@ -2903,11 +3071,106 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
         </div>
       )}
 
+      {/* Modal sửa tên lớp & năm học (giữ nguyên mã lớp nội bộ) */}
+      {editingClassId && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-class-modal-title"
+        >
+          <form
+            onSubmit={handleSaveEditClass}
+            className="w-full max-w-md bg-white rounded-2xl border border-slate-200 p-6 shadow-xl space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3
+                id="edit-class-modal-title"
+                className="text-lg font-bold text-slate-900"
+              >
+                Sửa thông tin lớp học
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingClassId(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Đóng hộp thoại sửa lớp"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-slate-700">
+                Mã lớp nội bộ (giữ nguyên)
+              </label>
+              <input
+                type="text"
+                value={editingClassId}
+                disabled
+                readOnly
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-slate-600 text-sm font-mono font-bold cursor-not-allowed"
+              />
+              <p className="text-[11px] text-slate-500">
+                Mã lớp nội bộ được giữ cố định để bảo toàn danh sách học sinh,
+                lịch sử thực hành và các tệp JSON/Excel đã xuất.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-slate-700">
+                Tên lớp
+              </label>
+              <input
+                type="text"
+                required
+                value={editClassName}
+                onChange={(e) => setEditClassName(e.target.value)}
+                placeholder="Ví dụ: Lớp 5/1"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-slate-700">
+                Năm học
+              </label>
+              <input
+                type="text"
+                required
+                value={editClassYear}
+                onChange={(e) => setEditClassYear(e.target.value)}
+                placeholder={CURRENT_SCHOOL_YEAR}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingClassId(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 cursor-pointer"
+              >
+                <Save size={15} />
+                <span>Lưu thay đổi</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Modal nhập học sinh từ Excel */}
       {showExcelImportModal && (
         <StudentExcelImportModal
-          existingClasses={simulatedClasses}
+          existingClasses={displayClasses}
           existingStudents={simulatedStudents}
+          recordingEnvironment={recordingEnvironment}
           onClose={() => setShowExcelImportModal(false)}
           onCommitImport={(payload) => {
             onCommitExcelImport(payload);
@@ -2919,7 +3182,7 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
         />
       )}
 
-      {/* Modal chỉnh sửa thông tin & chuyển lớp học sinh giả lập */}
+      {/* Modal chỉnh sửa thông tin & chuyển lớp học sinh */}
       {editingStudentOrigId && studentDraft && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
@@ -2995,7 +3258,7 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
 
             <div className="space-y-1">
               <label className="block text-xs font-bold text-slate-700">
-                Họ và tên (giả lập)
+                {isPilotMode ? 'Họ và tên / Tên hiển thị' : 'Họ và tên (giả lập)'}
               </label>
               <input
                 type="text"
@@ -3019,7 +3282,7 @@ export const TeacherModeView: React.FC<TeacherModeViewProps> = ({
                 }
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
               >
-                {simulatedClasses.map((cls) => (
+                {displayClasses.map((cls) => (
                   <option key={cls.id} value={cls.id}>
                     {cls.name} ({cls.id})
                   </option>
